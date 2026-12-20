@@ -179,12 +179,20 @@ function settingsMessage(text, ok) {
   $('settings-msg').classList.toggle('ok', !!ok);
 }
 
+// The button that changes each hotkey setting.
+const HOTKEY_BUTTONS = { hotkey: 'hotkey-btn', windowHotkey: 'window-hotkey-btn' };
+
+function renderHotkeys() {
+  $('welcome-hotkey').textContent = state.settings.hotkey;
+  $('welcome-window-hotkey').textContent = state.settings.windowHotkey;
+  for (const [name, id] of Object.entries(HOTKEY_BUTTONS)) $(id).textContent = state.settings[name];
+}
+
 async function loadState() {
   const s = await window.api.getState();
   state.settings = s.settings;
   state.leagues = s.leagues;
-  $('welcome-hotkey').textContent = s.settings.hotkey;
-  $('hotkey-btn').textContent = s.settings.hotkey;
+  renderHotkeys();
   $('only-in-game').checked = s.settings.onlyInGame;
   $('hotkey-action').value = s.settings.hotkeyAction;
   $('status-opt').value = s.settings.status;
@@ -257,8 +265,7 @@ function renderAccount({ state: account, ms }) {
 async function save(patch) {
   const res = await window.api.setSettings(patch);
   state.settings = res.settings;
-  $('welcome-hotkey').textContent = res.settings.hotkey;
-  $('hotkey-btn').textContent = res.settings.hotkey;
+  renderHotkeys();
   return res;
 }
 
@@ -282,20 +289,23 @@ function acceleratorFrom(e) {
   return { accelerator: [...mods, key].join('+') };
 }
 
-let recording = false;
+let recording = null; // the hotkey setting waiting for a key press
 function stopRecording() {
-  recording = false;
-  $('hotkey-btn').classList.remove('recording');
-  $('hotkey-btn').textContent = state.settings.hotkey;
+  recording = null;
+  for (const id of Object.values(HOTKEY_BUTTONS)) $(id).classList.remove('recording');
+  renderHotkeys();
 }
 
 function wireSettings() {
-  $('hotkey-btn').addEventListener('click', () => {
-    recording = true;
-    settingsMessage('');
-    $('hotkey-btn').classList.add('recording');
-    $('hotkey-btn').textContent = 'Press a key…';
-  });
+  for (const [name, id] of Object.entries(HOTKEY_BUTTONS)) {
+    $(id).addEventListener('click', () => {
+      stopRecording(); // in case the other button was still waiting
+      recording = name;
+      settingsMessage('');
+      $(id).classList.add('recording');
+      $(id).textContent = 'Press a key…';
+    });
+  }
   window.addEventListener('keydown', async (e) => {
     if (recording) {
       e.preventDefault();
@@ -304,7 +314,7 @@ function wireSettings() {
       if (e.key === 'Escape') { stopRecording(); return; }
       const { accelerator, error } = acceleratorFrom(e);
       if (error) { settingsMessage(error); return; }
-      const res = await save({ hotkey: accelerator });
+      const res = await save({ [recording]: accelerator });
       stopRecording();
       settingsMessage(res.ok ? `Hotkey set to ${accelerator}.` : res.error, res.ok);
       return;

@@ -29,6 +29,7 @@ To remove it, quit it, then delete the exe, `%LOCALAPPDATA%\poe2trader` (the unp
 The game must run in Windowed or Windowed Fullscreen mode for the window to appear on top of it.
 
 - **F4** over an item: copies the item (the app presses Ctrl+C for you), searches, shows results.
+- **Shift+F4**: opens the window without a price check, showing whatever it showed last.
 - Tick or untick stats, edit min/max, press **Search** to re-run exactly what you set.
 - **±5 / 10 / 20 / 30%** buttons change the range for all stats at once.
 - If too few listings match, ranges are widened ×3, and then listings missing one of the ticked
@@ -40,9 +41,11 @@ The game must run in Windowed or Windowed Fullscreen mode for the window to appe
 ## Settings (gear icon)
 
 - **Price check hotkey**: click the button and press the new key or combination.
-- **When I press it**: show results in the app window, or open the capped search straight in your browser.
+- **Open window hotkey**: changed the same way; Shift+F4 by default.
+- **When I press the price check hotkey**: show results in the app window, or open the capped search straight in your browser.
 - **Check for updates**: looks for a new version right away and installs it; "Restart now" then switches to it.
-- **Hotkey only active while Path of Exile 2 is focused**: on by default, so F4 works normally elsewhere.
+- **Hotkeys only active while Path of Exile 2 is focused**: on by default, so both keys work normally elsewhere.
+  Turn it off to open the window from any program.
 - **Trade site account**: optional. The button signs you in or out, depending on your current status;
   the start screen also offers **Sign in** while you are signed out. Signing in opens pathofexile.com's own login page in a window; the app never
   sees your password. It keeps the resulting site cookies, like a browser does, and sends them only to

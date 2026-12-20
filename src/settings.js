@@ -4,13 +4,14 @@ const path = require('path');
 
 const DEFAULTS = {
   hotkey: 'F4',
+  windowHotkey: 'Shift+F4', // opens the window without a price check
   hotkeyAction: 'overlay', // 'overlay' (results in this app) | 'browser' (open the search on the trade site)
   league: null, // filled with the current league on first run
   rangePct: 10, // +/- percent around each roll
   rangeMode: 'percent', // 'percent' | 'tier' (tier needs advancedCopy)
   minResults: 8, // widen the ranges until this many listings match
   status: 'available', // trade-site listing status option
-  onlyInGame: true, // hotkey is only active while PoE2 is the focused window
+  onlyInGame: true, // hotkeys are only active while PoE2 is the focused window
   restoreClipboard: true,
   advancedCopy: false, // send Ctrl+Alt+C to get tier ranges in the item text
   autoUpdate: true, // install new releases by itself; off = only say there is one
@@ -22,6 +23,7 @@ const between = (lo, hi) => (v) => Number.isFinite(v) && v >= lo && v <= hi;
 const oneOf = (...options) => (v) => options.includes(v);
 const VALID = {
   hotkey: text,
+  windowHotkey: text,
   hotkeyAction: oneOf('overlay', 'browser'),
   league: (v) => v === null || text(v),
   rangePct: between(0, 100),

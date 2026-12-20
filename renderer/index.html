@@ -23,6 +23,7 @@
 
     <section id="welcome">
       <p>Hover an item in Path of Exile 2 and press <kbd id="welcome-hotkey">F4</kbd>.</p>
+      <p class="muted">Press <kbd id="welcome-window-hotkey">Shift+F4</kbd> to open this window at any time while playing.</p>
       <p class="muted">The game must run in Windowed or Windowed Fullscreen mode for this window to appear on top.</p>
       <button id="btn-clipboard">Price check the clipboard</button>
       <div id="welcome-account" hidden>
@@ -53,14 +54,17 @@
     <label class="row">Price check hotkey
       <button id="hotkey-btn" class="hotkey">F4</button>
     </label>
-    <div id="hotkey-help" class="muted small">Click the button, then press the key or combination you want.</div>
-    <label class="row">When I press it
+    <label class="row">Open window hotkey
+      <button id="window-hotkey-btn" class="hotkey">Shift+F4</button>
+    </label>
+    <div id="hotkey-help" class="muted small">Click a button, then press the key or combination you want.</div>
+    <label class="row">When I press the price check hotkey
       <select id="hotkey-action">
         <option value="overlay">Show results in this window (about 8 s)</option>
         <option value="browser">Open the search in my browser (fast)</option>
       </select>
     </label>
-    <label class="row inline-row"><input type="checkbox" id="only-in-game"> Hotkey only active while Path of Exile 2 is focused</label>
+    <label class="row inline-row"><input type="checkbox" id="only-in-game"> Hotkeys only active while Path of Exile 2 is focused</label>
     <div class="row">Trade site account
       <button id="btn-account" disabled>Checking…</button>
     </div>
