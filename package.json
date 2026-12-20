@@ -1,0 +1,62 @@
+{
+  "name": "poe2trader",
+  "version": "0.1.0",
+  "description": "Standalone Path of Exile 2 price checker with capped stat ranges",
+  "main": "src/main.js",
+  "private": true,
+  "license": "GPL-3.0-only",
+  "author": "IceWarden",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/IceWarden/poe2trader.git"
+  },
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test",
+    "check": "node scripts/check.js",
+    "dist": "electron-builder --win --x64 --publish never"
+  },
+  "build": {
+    "appId": "io.github.icewarden.poe2trader",
+    "productName": "PoE2 Trader",
+    "copyright": "Copyright (C) 2026 IceWarden",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "src/**",
+      "renderer/**",
+      "LICENSE",
+      "!node_modules/koffi/{src,vendor,doc}",
+      "!node_modules/koffi/build/koffi/!(win32_x64)"
+    ],
+    "electronLanguages": [
+      "en-US"
+    ],
+    "npmRebuild": false,
+    "win": {
+      "target": "nsis",
+      "icon": "build/icon.png"
+    },
+    "electronFuses": {
+      "runAsNode": false,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "enableEmbeddedAsarIntegrityValidation": true,
+      "onlyLoadAppFromAsar": true
+    },
+    "nsis": {
+      "script": "build/launcher.nsi",
+      "artifactName": "PoE2-Trader.exe",
+      "packElevateHelper": false,
+      "differentialPackage": false
+    }
+  },
+  "dependencies": {
+    "koffi": "^2.9.0"
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
+  }
+}

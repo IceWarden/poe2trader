@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>PoE2 Trader</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <div class="title">
+      <div id="item-name">PoE2 Trader</div>
+      <div id="item-sub" class="muted"></div>
+    </div>
+    <button id="btn-settings" title="Settings">⚙</button>
+    <button id="btn-close" title="Hide (Esc)">✕</button>
+  </header>
+
+  <div id="update" hidden><span id="update-text"></span> <button id="update-btn"></button></div>
+
+  <main id="view-check">
+    <div id="notice" class="notice" hidden></div>
+
+    <section id="welcome">
+      <p>Hover an item in Path of Exile 2 and press <kbd id="welcome-hotkey">F4</kbd>.</p>
+      <p class="muted">The game must run in Windowed or Windowed Fullscreen mode for this window to appear on top.</p>
+      <button id="btn-clipboard">Price check the clipboard</button>
+    </section>
+
+    <section id="check" hidden>
+      <div class="toolbar">
+        <span class="muted">Range</span>
+        <div id="range-buttons" class="seg"></div>
+        <label id="same-base-wrap" class="inline"><input type="checkbox" id="same-base"> Same base</label>
+      </div>
+      <div id="mods"></div>
+      <div id="unmatched" class="muted small"></div>
+      <div class="actions">
+        <button id="btn-search" class="primary">Search</button>
+        <button id="btn-open">Open on trade site</button>
+      </div>
+      <div id="status" class="muted"></div>
+      <div id="results"></div>
+    </section>
+  </main>
+
+  <main id="view-settings" hidden>
+    <h2>Settings</h2>
+    <label class="row">Price check hotkey
+      <button id="hotkey-btn" class="hotkey">F4</button>
+    </label>
+    <div id="hotkey-help" class="muted small">Click the button, then press the key or combination you want.</div>
+    <label class="row">When I press it
+      <select id="hotkey-action">
+        <option value="overlay">Show results in this window (about 8 s)</option>
+        <option value="browser">Open the search in my browser (fast)</option>
+      </select>
+    </label>
+    <label class="row inline-row"><input type="checkbox" id="only-in-game"> Hotkey only active while Path of Exile 2 is focused</label>
+    <div class="row">Trade site account
+      <span><button id="btn-sign-in">Sign in</button> <button id="btn-sign-out">Sign out</button></span>
+    </div>
+    <div id="account-status" class="muted small">Not signed in.</div>
+    <label class="row">League <select id="league"></select></label>
+    <label class="row">Listings
+      <select id="status-opt">
+        <option value="available">Instant buyout and in person</option>
+        <option value="securable">Instant buyout only</option>
+        <option value="onlineleague">In person (online in league)</option>
+        <option value="online">In person (online)</option>
+        <option value="any">Any</option>
+      </select>
+    </label>
+    <label class="row">Default range (± %) <input type="number" id="range-pct" min="0" max="100" step="1"></label>
+    <label class="row">Widen ranges until this many listings match <input type="number" id="min-results" min="1" max="100" step="1"></label>
+    <label class="row inline-row"><input type="checkbox" id="restore-clipboard"> Restore my clipboard after a price check</label>
+    <label class="row inline-row"><input type="checkbox" id="advanced-copy"> Experimental: copy advanced item text (Ctrl+Alt+C) and match by mod tier</label>
+    <label class="row inline-row"><input type="checkbox" id="auto-update"> Install new versions automatically</label>
+    <div id="version" class="muted small"></div>
+    <div id="settings-msg" class="notice" hidden></div>
+    <div class="actions"><button id="btn-settings-done" class="primary">Done</button></div>
+  </main>
+
+  <script src="renderer.js"></script>
+</body>
+</html>

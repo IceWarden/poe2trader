@@ -1,0 +1,140 @@
+'use strict';
+// Minimal client for the official PoE2 trade API, with client-side rate limiting
+// driven by the X-Rate-Limit-* headers the server returns.
+
+const BASE = 'https://www.pathofexile.com/api/trade2';
+const USER_AGENT = `poe2trader/${require('../package.json').version} (standalone price checker)`;
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+class Limiter {
+  // Each rule ({ max, period in seconds }) keeps its own history, so catching up
+  // with the server's count for a long window never blocks a short one.
+  constructor(rules) {
+    this.rules = rules.map((r) => ({ ...r, stamps: [] }));
+    this.blockedUntil = 0;
+  }
+
+  waitMs(now = Date.now()) {
+    let wait = Math.max(0, this.blockedUntil - now);
+    for (const rule of this.rules) {
+      rule.stamps = rule.stamps.filter((t) => now - t < rule.period * 1000);
+      if (rule.stamps.length >= rule.max) {
+        const frees = rule.stamps[rule.stamps.length - rule.max] + rule.period * 1000;
+        wait = Math.max(wait, frees - now + 250);
+      }
+    }
+    return wait;
+  }
+
+  async acquire() {
+    for (let wait = this.waitMs(); wait > 0; wait = this.waitMs()) await sleep(wait);
+    const now = Date.now();
+    for (const rule of this.rules) rule.stamps.push(now);
+  }
+
+  update(headers) {
+    const scopes = (headers.get('x-rate-limit-rules') || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
+    const rules = [];
+    const now = Date.now();
+    for (const scope of scopes) {
+      const limits = (headers.get(`x-rate-limit-${scope}`) || '').split(',');
+      const states = (headers.get(`x-rate-limit-${scope}-state`) || '').split(',');
+      limits.forEach((entry, i) => {
+        const [max, period] = entry.split(':').map(Number);
+        if (!max || !period) return;
+        const known = this.rules.find((r) => r.period === period);
+        const stamps = known ? known.stamps.filter((t) => now - t < period * 1000) : [];
+        // If the server has counted more hits than we have (the website open in a
+        // browser, or an earlier run of this app), assume the extras are recent.
+        const serverHits = Number((states[i] || '').split(':')[0]) || 0;
+        while (stamps.length < serverHits) stamps.unshift(now);
+        rules.push({ max, period, stamps });
+      });
+    }
+    if (rules.length) this.rules = rules;
+    const retry = Number(headers.get('retry-after'));
+    if (retry > 0) this.blockedUntil = Date.now() + retry * 1000;
+  }
+}
+
+class TradeApi {
+  // onTiming(kind, ms, signedIn) is called after every request.
+  constructor(fetchImpl = fetch, { userAgent = USER_AGENT, onTiming = null } = {}) {
+    this.fetchImpl = fetchImpl;
+    this.userAgent = userAgent;
+    this.onTiming = onTiming;
+    this.signedIn = false; // true once the site applies per-account rate limits
+    this.limiters = {
+      search: new Limiter([{ max: 5, period: 10 }, { max: 15, period: 60 }, { max: 30, period: 300 }]),
+      fetch: new Limiter([{ max: 12, period: 4 }, { max: 16, period: 12 }]),
+      data: new Limiter([{ max: 5, period: 10 }]),
+    };
+  }
+
+  // How long the next search would have to wait, for showing in the UI.
+  searchWaitMs() { return this.limiters.search.waitMs(); }
+
+  async request(kind, url, init = {}) {
+    const limiter = this.limiters[kind];
+    const queued = Date.now();
+    await limiter.acquire();
+    const started = Date.now();
+    const res = await this.fetchImpl(url, {
+      ...init,
+      headers: { 'User-Agent': this.userAgent, Accept: 'application/json', ...(init.headers || {}) },
+    });
+    limiter.update(res.headers);
+    if (kind !== 'data') {
+      // The site switches from per-IP to per-account limits for signed-in requests.
+      this.signedIn = /account/i.test(res.headers.get('x-rate-limit-rules') || '');
+      this.lastMs = Date.now() - started;
+      if (this.onTiming) this.onTiming(kind, this.lastMs, this.signedIn, started - queued);
+    }
+    let body = null;
+    try { body = await res.json(); } catch { /* non-JSON error page */ }
+    if (!res.ok || (body && body.error)) {
+      const msg = body && body.error && body.error.message;
+      const err = new Error(res.status === 429
+        ? `Rate limited by the trade site. Try again in ${res.headers.get('retry-after') || 'a few'} seconds.`
+        : msg || `Trade site returned HTTP ${res.status}`);
+      err.status = res.status;
+      throw err;
+    }
+    return body;
+  }
+
+  async leagues() {
+    const body = await this.request('data', `${BASE}/data/leagues`);
+    return (body.result || []).filter((l) => l.realm === 'poe2').map((l) => l.id);
+  }
+
+  async stats() {
+    return (await this.request('data', `${BASE}/data/stats`)).result;
+  }
+
+  search(league, body) {
+    return this.request('search', `${BASE}/search/poe2/${encodeURIComponent(league)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  }
+
+  async fetchListings(ids, queryId) {
+    if (!ids.length) return [];
+    const url = `${BASE}/fetch/${ids.slice(0, 10).join(',')}?query=${encodeURIComponent(queryId)}&realm=poe2`;
+    return (await this.request('fetch', url)).result || [];
+  }
+}
+
+function tradeSiteUrl(league, queryId) {
+  return `https://www.pathofexile.com/trade2/search/poe2/${encodeURIComponent(league)}/${encodeURIComponent(queryId)}`;
+}
+
+// Link that opens the official trade site with a search already filled in.
+function tradeSiteQueryUrl(league, body) {
+  return `https://www.pathofexile.com/trade2/search/poe2/${encodeURIComponent(league)}?q=${encodeURIComponent(JSON.stringify(body))}`;
+}
+
+module.exports = { TradeApi, Limiter, tradeSiteUrl, tradeSiteQueryUrl };
