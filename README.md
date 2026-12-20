@@ -43,7 +43,8 @@ The game must run in Windowed or Windowed Fullscreen mode for the window to appe
 - **When I press it**: show results in the app window, or open the capped search straight in your browser.
 - **Check for updates**: looks for a new version right away and installs it; "Restart now" then switches to it.
 - **Hotkey only active while Path of Exile 2 is focused**: on by default, so F4 works normally elsewhere.
-- **Trade site account**: optional. Opens pathofexile.com's own login page in a window; the app never
+- **Trade site account**: optional. The button signs you in or out, depending on your current status;
+  the start screen also offers **Sign in** while you are signed out. Signing in opens pathofexile.com's own login page in a window; the app never
   sees your password. It keeps the resulting site cookies, like a browser does, and sends them only to
   pathofexile.com. **Sign out** deletes them.
 - League, listing type, default range %, how many listings to aim for before widening.

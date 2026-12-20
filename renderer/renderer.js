@@ -195,7 +195,7 @@ async function loadState() {
   $('auto-update').checked = s.settings.autoUpdate;
   state.version = s.version;
   renderUpdate(s.update);
-  accountStatus(s.signedIn, s.lastMs);
+  renderAccount(s.account);
   const league = $('league');
   league.replaceChildren();
   for (const id of s.leagues.length ? s.leagues : [s.settings.league].filter(Boolean)) {
@@ -236,11 +236,22 @@ function renderUpdate(u) {
   $('btn-check-update').disabled = ['checking', 'downloading', 'ready'].includes(u.state);
 }
 
-function accountStatus(signedIn, ms, error) {
-  const speed = ms ? ` Last request took ${(ms / 1000).toFixed(1)} s.` : '';
-  $('account-status').textContent = error ? `Could not check: ${error}`
-    : signedIn ? `Signed in.${speed}`
-    : `Not signed in.${speed}`;
+// One account button in the settings, repeated on the start screen unless signed in.
+function renderAccount({ state: account, ms }) {
+  const [text, label, action] = {
+    checking: ['Checking whether you are signed in.', 'Checking…', null],
+    in: ['Signed in.', 'Sign out', () => window.api.signOut()],
+    out: ['Not signed in.', 'Sign in', () => window.api.signIn()],
+    unknown: ['Could not check whether you are signed in.', 'Check again', () => window.api.checkAccount()],
+  }[account];
+  for (const id of ['btn-account', 'welcome-account-btn']) {
+    $(id).textContent = label;
+    $(id).disabled = !action;
+    $(id).onclick = action;
+  }
+  $('account-status').textContent = text + (ms ? ` Last request took ${(ms / 1000).toFixed(1)} s.` : '');
+  $('welcome-account-text').textContent = account === 'out' ? 'You are not signed in to the trade site.' : text;
+  $('welcome-account').hidden = account !== 'out' && account !== 'unknown';
 }
 
 async function save(patch) {
@@ -301,15 +312,6 @@ function wireSettings() {
     if (e.key === 'Escape') window.api.hide();
   }, true);
 
-  $('btn-sign-in').addEventListener('click', async () => {
-    $('account-status').textContent = 'Sign in in the window that opened. It closes by itself when you are signed in.';
-    const res = await window.api.signIn();
-    if (!res.pending) accountStatus(res.signedIn, res.ms, res.error);
-  });
-  $('btn-sign-out').addEventListener('click', async () => {
-    await window.api.signOut();
-    accountStatus(false, null);
-  });
   $('hotkey-action').addEventListener('change', (e) => save({ hotkeyAction: e.target.value }));
   $('only-in-game').addEventListener('change', (e) => save({ onlyInGame: e.target.checked }));
   $('league').addEventListener('change', (e) => save({ league: e.target.value }));
@@ -347,6 +349,7 @@ window.api.onItem(showItem);
 window.api.onSearchProgress((p) => { if (p.seq === state.searchSeq) applySummary(p, true); });
 window.api.onNotice((text) => { showView('check'); showNotice(text); });
 window.api.onUpdate(renderUpdate);
+window.api.onAccount(renderAccount);
 window.api.onStateChanged(loadState);
 wireSettings();
 loadState();

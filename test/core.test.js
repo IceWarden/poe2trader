@@ -7,7 +7,7 @@ const path = require('path');
 const { StatDb } = require('../src/stats');
 const { parseItem } = require('../src/parser');
 const { bandFor, defaultFilters, widenFilters, buildQuery } = require('../src/query');
-const { Limiter } = require('../src/tradeApi');
+const { Limiter, TradeApi } = require('../src/tradeApi');
 const { summarizeListing } = require('../src/pricecheck');
 
 const db = new StatDb([
@@ -109,6 +109,36 @@ test('limiter waits when a window is full and honours server counts', () => {
   const two = new Limiter([{ max: 5, period: 10 }]);
   two.update(new Headers({ 'x-rate-limit-rules': 'Ip', 'x-rate-limit-ip': '5:10:60,30:300:1800', 'x-rate-limit-ip-state': '1:10:0,20:300:0' }));
   assert.equal(two.waitMs(), 0);
+});
+
+test('sign-in status is unknown until the site says, and survives error pages', async () => {
+  let answer;
+  const api = new TradeApi(async () => answer());
+  const reply = (rules, status = 200) => () => new Response('{}', { status, headers: rules ? { 'x-rate-limit-rules': rules } : {} });
+  assert.equal(api.signedIn, null);
+  answer = reply(null, 503);
+  await assert.rejects(api.search('L', {}));
+  assert.equal(api.signedIn, null);
+  answer = reply('Account,Ip');
+  await api.search('L', {});
+  assert.equal(api.signedIn, true);
+  answer = reply(null, 503);
+  await assert.rejects(api.search('L', {}));
+  assert.equal(api.signedIn, true);
+  answer = reply('Ip');
+  await api.search('L', {});
+  assert.equal(api.signedIn, false);
+});
+
+test('an answer from before signing out does not count', async () => {
+  let release;
+  const api = new TradeApi(() => new Promise((resolve) => { release = resolve; }));
+  const pending = api.search('L', {});
+  await new Promise((resolve) => setImmediate(resolve));
+  api.resetAccount(false);
+  release(new Response('{}', { headers: { 'x-rate-limit-rules': 'Account' } }));
+  await pending;
+  assert.equal(api.signedIn, false);
 });
 
 test('summarizes a fetched listing', () => {

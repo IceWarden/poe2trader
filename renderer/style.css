@@ -33,6 +33,7 @@ kbd { background: #2c241a; border: 1px solid #5a4a33; border-radius: 3px; paddin
 .notice { background: #3b1f1a; border: 1px solid #8a4334; border-radius: 4px; padding: 8px; margin-bottom: 10px; }
 .notice.ok { background: #1d3323; border-color: #3f7a4d; }
 #welcome { text-align: center; padding: 30px 10px; }
+#welcome-account { margin-top: 24px; padding-top: 12px; border-top: 1px solid #33291c; }
 
 .toolbar { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 .seg { display: flex; }

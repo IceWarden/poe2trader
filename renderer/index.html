@@ -25,6 +25,10 @@
       <p>Hover an item in Path of Exile 2 and press <kbd id="welcome-hotkey">F4</kbd>.</p>
       <p class="muted">The game must run in Windowed or Windowed Fullscreen mode for this window to appear on top.</p>
       <button id="btn-clipboard">Price check the clipboard</button>
+      <div id="welcome-account" hidden>
+        <p id="welcome-account-text" class="muted"></p>
+        <button id="welcome-account-btn" class="primary"></button>
+      </div>
     </section>
 
     <section id="check" hidden>
@@ -58,9 +62,9 @@
     </label>
     <label class="row inline-row"><input type="checkbox" id="only-in-game"> Hotkey only active while Path of Exile 2 is focused</label>
     <div class="row">Trade site account
-      <span><button id="btn-sign-in">Sign in</button> <button id="btn-sign-out">Sign out</button></span>
+      <button id="btn-account" disabled>Checking…</button>
     </div>
-    <div id="account-status" class="muted small">Not signed in.</div>
+    <div id="account-status" class="muted small"></div>
     <label class="row">League <select id="league"></select></label>
     <label class="row">Listings
       <select id="status-opt">

@@ -33,10 +33,17 @@ let update = { state: 'checking', version: null };
 // sees the password; it only reuses the session the site gives that window.
 const api = new TradeApi(
   (url, init) => net.fetch(url, { ...init, credentials: 'include' }),
-  { userAgent: app.userAgentFallback, onTiming: (kind, ms, signedIn, waited) => log('request', kind, `${ms} ms`, signedIn ? 'signed in' : 'anonymous', waited > 200 ? `(held ${waited} ms for rate limit)` : '') },
+  {
+    userAgent: app.userAgentFallback,
+    onTiming: (kind, ms, signedIn, waited) => {
+      log('request', kind, `${ms} ms`, signedIn === null ? 'account unknown' : signedIn ? 'signed in' : 'anonymous', waited > 200 ? `(held ${waited} ms for rate limit)` : '');
+      sendAccount();
+    },
+  },
 );
 const SITE = 'https://www.pathofexile.com';
 let signInWindow = null;
+let checkingAccount = false;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // Small diagnostic log: %APPDATA%\poe2trader\poe2trader.log
@@ -156,60 +163,75 @@ function prepareSession() {
   });
 }
 
-// One cheap search to learn whether the site treats us as signed in, and how fast it answers.
-async function probeAccount() {
+function accountState() {
+  const state = api.signedIn === null ? (checkingAccount ? 'checking' : 'unknown') : api.signedIn ? 'in' : 'out';
+  return { state, ms: api.lastMs || null };
+}
+
+function sendAccount() { send('account', accountState()); }
+
+// One cheap search to learn whether the site treats us as signed in, and how fast it
+// answers. The cookies outlive the app, so this also runs on every start.
+async function checkAccount() {
+  if (checkingAccount) return;
+  checkingAccount = true;
+  sendAccount();
+  let error = null;
   try {
     await api.search(settings.get().league || 'Standard', {
       query: { status: { option: 'securable' }, type: 'Sapphire Ring', stats: [{ type: 'and', filters: [] }] }, sort: { price: 'asc' },
     });
-    return { signedIn: api.signedIn, ms: api.lastMs };
   } catch (err) {
-    return { signedIn: false, error: err.message };
+    error = err.message; // the answer may still have settled the question
+  } finally {
+    checkingAccount = false;
   }
+  log('account check:', accountState().state, error || '');
+  sendAccount();
 }
 
 function openSignIn() {
-  return new Promise((resolve) => {
-    if (signInWindow) { signInWindow.focus(); resolve({ pending: true }); return; }
-    signInWindow = new BrowserWindow({
-      width: 1000, height: 820, title: 'Sign in to pathofexile.com', autoHideMenuBar: true,
-      webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
-    });
-    // Signing in through Steam, Epic etc. leaves pathofexile.com, so other sites are
-    // allowed here, but only over https. There is no address bar, so the title
-    // always shows which site is asking for a password.
-    const contents = signInWindow.webContents;
-    const httpsOnly = (e) => { if (!parseHttps(e.url)) e.preventDefault(); };
-    contents.on('will-navigate', httpsOnly);
-    contents.on('will-redirect', httpsOnly);
-    contents.setWindowOpenHandler(({ url }) => { if (parseHttps(url)) signInWindow.loadURL(url); return { action: 'deny' }; });
-    signInWindow.on('page-title-updated', (e) => e.preventDefault());
-    signInWindow.loadURL(`${SITE}/login`);
-    overlay.hide(); // the overlay is always-on-top and would cover the sign-in page
-    // Once the site moves on from its login page to an account page, sign-in is done.
-    signInWindow.webContents.on('did-navigate', (_e, url) => {
-      const { hostname, pathname } = new URL(url);
-      signInWindow.setTitle(`Sign in: ${hostname}`);
-      if (isSiteUrl(url) && !pathname.startsWith('/login')) {
-        setTimeout(() => { if (signInWindow) signInWindow.close(); }, 600);
-      }
-    });
-    signInWindow.on('closed', async () => {
-      signInWindow = null;
-      await session.defaultSession.cookies.flushStore();
-      const result = await probeAccount();
-      log('sign-in window closed:', JSON.stringify(result));
-      resolve(result);
-      showOverlay();
-    });
+  overlay.hide(); // the overlay is always-on-top and would cover the sign-in page
+  if (signInWindow) { signInWindow.focus(); return; }
+  signInWindow = new BrowserWindow({
+    width: 1000, height: 820, title: 'Sign in to pathofexile.com', autoHideMenuBar: true,
+    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
+  });
+  // Signing in through Steam, Epic etc. leaves pathofexile.com, so other sites are
+  // allowed here, but only over https. There is no address bar, so the title
+  // always shows which site is asking for a password.
+  const contents = signInWindow.webContents;
+  const httpsOnly = (e) => { if (!parseHttps(e.url)) e.preventDefault(); };
+  contents.on('will-navigate', httpsOnly);
+  contents.on('will-redirect', httpsOnly);
+  contents.setWindowOpenHandler(({ url }) => { if (parseHttps(url)) signInWindow.loadURL(url); return { action: 'deny' }; });
+  signInWindow.on('page-title-updated', (e) => e.preventDefault());
+  signInWindow.loadURL(`${SITE}/login`);
+  // Once the site moves on from its login page to an account page, sign-in is done.
+  contents.on('did-navigate', (_e, url) => {
+    const { hostname, pathname } = new URL(url);
+    signInWindow.setTitle(`Sign in: ${hostname}`);
+    if (isSiteUrl(url) && !pathname.startsWith('/login')) {
+      setTimeout(() => { if (signInWindow) signInWindow.close(); }, 600);
+    }
+  });
+  signInWindow.on('closed', async () => {
+    signInWindow = null;
+    log('sign-in window closed');
+    if (app.isQuitting) return;
+    await session.defaultSession.cookies.flushStore();
+    api.resetAccount();
+    checkAccount();
+    showOverlay();
   });
 }
 
 async function signOut() {
   await session.defaultSession.clearStorageData({ origin: SITE });
   await session.defaultSession.clearStorageData({ origin: 'https://pathofexile.com' });
-  api.signedIn = false;
+  api.resetAccount(false);
   log('signed out: cleared pathofexile.com cookies');
+  sendAccount();
 }
 
 function openOnTradeSite(item, filters, sameBase) {
@@ -454,9 +476,10 @@ function registerIpc() {
       return fn(e, ...args);
     }),
   };
-  ipcMain.handle('get-state', () => ({ settings: settings.get(), leagues, nativeOk: win32.available(), signedIn: api.signedIn, lastMs: api.lastMs || null, version: app.getVersion(), update }));
+  ipcMain.handle('get-state', () => ({ settings: settings.get(), leagues, nativeOk: win32.available(), account: accountState(), version: app.getVersion(), update }));
   ipcMain.handle('sign-in', () => openSignIn());
   ipcMain.handle('sign-out', () => signOut());
+  ipcMain.handle('check-account', () => checkAccount());
   ipcMain.handle('set-settings', (_e, patch) => {
     const { hotkey, ...rest } = patch || {};
     let result = { ok: true };
@@ -504,6 +527,7 @@ if (!app.requestSingleInstanceLock()) {
     syncHotkey();
     prepareUpdater();
     checkUpdates(false).catch((err) => log('update check failed:', err.message));
+    checkAccount(); // in the background; the window shows the result when it arrives
 
     let startupError = null;
     try {

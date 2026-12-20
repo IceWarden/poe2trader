@@ -9,6 +9,7 @@ contextBridge.exposeInMainWorld('api', {
   checkClipboard: () => ipcRenderer.invoke('check-clipboard'),
   signIn: () => ipcRenderer.invoke('sign-in'),
   signOut: () => ipcRenderer.invoke('sign-out'),
+  checkAccount: () => ipcRenderer.invoke('check-account'),
   hide: () => ipcRenderer.invoke('hide'),
   openQuery: (payload) => ipcRenderer.invoke('open-query', payload),
   checkUpdate: () => ipcRenderer.invoke('update-check'),
@@ -18,6 +19,7 @@ contextBridge.exposeInMainWorld('api', {
   onItem: (cb) => ipcRenderer.on('item', (_e, payload) => cb(payload)),
   onSearchProgress: (cb) => ipcRenderer.on('search-progress', (_e, payload) => cb(payload)),
   onNotice: (cb) => ipcRenderer.on('notice', (_e, text) => cb(text)),
+  onAccount: (cb) => ipcRenderer.on('account', (_e, payload) => cb(payload)),
   onUpdate: (cb) => ipcRenderer.on('update', (_e, payload) => cb(payload)),
   onStateChanged: (cb) => ipcRenderer.on('state-changed', () => cb()),
 });
