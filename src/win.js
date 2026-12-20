@@ -13,6 +13,7 @@ try {
   const lib = koffi.load('user32.dll');
   user32 = {
     GetForegroundWindow: lib.func('void* __stdcall GetForegroundWindow()'),
+    SetForegroundWindow: lib.func('bool __stdcall SetForegroundWindow(void* hWnd)'),
     GetWindowTextW: lib.func('int __stdcall GetWindowTextW(void* hWnd, _Out_ uint8_t* lpString, int nMaxCount)'),
     MapVirtualKeyW: lib.func('uint32_t __stdcall MapVirtualKeyW(uint32_t uCode, uint32_t uMapType)'),
     keybd_event: lib.func('void __stdcall keybd_event(uint8_t bVk, uint8_t bScan, uint32_t dwFlags, uintptr_t dwExtraInfo)'),
@@ -21,17 +22,37 @@ try {
   console.error('Native Windows calls unavailable:', err.message);
 }
 
-function foregroundTitle() {
-  if (!user32) return null;
-  const hwnd = user32.GetForegroundWindow();
-  if (!hwnd) return '';
+let gameWindow = null; // the game's window, remembered from the last time it was focused
+
+function titleOf(hwnd) {
   const buf = Buffer.alloc(512);
   const len = user32.GetWindowTextW(hwnd, buf, 256);
   return buf.toString('utf16le', 0, len * 2);
 }
 
+function foregroundTitle() {
+  if (!user32) return null;
+  const hwnd = user32.GetForegroundWindow();
+  return hwnd ? titleOf(hwnd) : '';
+}
+
 function isGameFocused() {
-  return foregroundTitle() === GAME_TITLE;
+  if (!user32) return false;
+  const hwnd = user32.GetForegroundWindow();
+  if (!hwnd || titleOf(hwnd) !== GAME_TITLE) return false;
+  gameWindow = hwnd;
+  return true;
+}
+
+// Hands keyboard focus back to the game. Windows only allows this while this
+// app's own window is the focused one, which is exactly when it is needed.
+function focusGame() {
+  if (!user32 || !gameWindow) return false;
+  try {
+    return titleOf(gameWindow) === GAME_TITLE && !!user32.SetForegroundWindow(gameWindow);
+  } catch {
+    return false;
+  }
 }
 
 function key(vk, up) {
@@ -53,4 +74,4 @@ function sendCopy(advanced) {
   return true;
 }
 
-module.exports = { available: () => !!user32, foregroundTitle, isGameFocused, sendCopy, GAME_TITLE };
+module.exports = { available: () => !!user32, foregroundTitle, isGameFocused, focusGame, sendCopy, GAME_TITLE };
