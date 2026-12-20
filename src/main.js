@@ -212,17 +212,18 @@ function openOnTradeSite(item, filters, sameBase) {
 
 async function copyHoveredItem() {
   const s = settings.get();
-  const before = clipboard.readText();
+  // Electron's clipboard calls return promises: every one must be awaited.
+  const before = await clipboard.readText();
   const sentinel = `__poe2trader_${Date.now()}__`;
-  clipboard.writeText(sentinel);
+  await clipboard.writeText(sentinel);
   win32.sendCopy(s.advancedCopy);
   let text = null;
   for (let waited = 0; waited < 600; waited += 30) {
     await sleep(30);
-    const now = clipboard.readText();
+    const now = await clipboard.readText();
     if (now !== sentinel) { text = now; break; }
   }
-  if (s.restoreClipboard || text === null) clipboard.writeText(before);
+  if (s.restoreClipboard || text === null) await clipboard.writeText(before);
   log('copy', text === null ? 'timed out: game put nothing on the clipboard' : `got ${text.length} chars`);
   return text;
 }
@@ -247,6 +248,14 @@ function presentItem(text, manual) {
   send('item', { item, filters, settings: settings.get() });
 }
 
+async function checkClipboard() {
+  try {
+    presentItem(await clipboard.readText(), true);
+  } catch (err) {
+    log('clipboard check failed:', err.message);
+  }
+}
+
 async function onHotkey() {
   log('hotkey pressed', busy ? '(ignored, busy)' : '', win32.isGameFocused() ? 'in game' : 'outside the game');
   if (busy) return;
@@ -254,6 +263,8 @@ async function onHotkey() {
   try {
     const text = await copyHoveredItem();
     if (text) presentItem(text, false);
+  } catch (err) {
+    log('price check failed:', err.message);
   } finally {
     busy = false;
   }
@@ -325,7 +336,7 @@ function buildTray() {
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: `Price check hotkey: ${settings.get().hotkey}`, enabled: false },
     { label: 'Open window', click: () => showOverlay() },
-    { label: 'Price check clipboard', click: () => presentItem(clipboard.readText(), true) },
+    { label: 'Price check clipboard', click: () => checkClipboard() },
     { type: 'separator' },
     { label: 'Quit', click: () => { app.isQuitting = true; app.quit(); } },
   ]));
@@ -438,7 +449,7 @@ function registerIpc() {
     }
   });
   ipcMain.handle('open-query', (_e, { item, filters, sameBase }) => openOnTradeSite(item, filters, sameBase));
-  ipcMain.handle('check-clipboard', () => presentItem(clipboard.readText(), true));
+  ipcMain.handle('check-clipboard', () => checkClipboard());
   ipcMain.handle('hide', () => overlay.hide());
   ipcMain.handle('update-install', () => installUpdate());
   ipcMain.handle('update-restart', () => restartIntoUpdate());
