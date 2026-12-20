@@ -11,6 +11,7 @@ contextBridge.exposeInMainWorld('api', {
   signOut: () => ipcRenderer.invoke('sign-out'),
   hide: () => ipcRenderer.invoke('hide'),
   openQuery: (payload) => ipcRenderer.invoke('open-query', payload),
+  checkUpdate: () => ipcRenderer.invoke('update-check'),
   installUpdate: () => ipcRenderer.invoke('update-install'),
   restartIntoUpdate: () => ipcRenderer.invoke('update-restart'),
   openUpdatePage: () => ipcRenderer.invoke('update-page'),

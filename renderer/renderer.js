@@ -224,9 +224,16 @@ function renderUpdate(u) {
     $('update-btn').textContent = bar[1] || '';
     $('update-btn').onclick = bar[2] || null;
   }
-  const status = { checking: 'checking for updates…', current: 'up to date', error: `could not check for updates (${u.error})` }[u.state]
-    || `version ${u.version} is available`;
+  const status = {
+    checking: 'checking for updates',
+    current: 'up to date',
+    error: `could not check for updates (${u.error})`,
+    downloading: `downloading version ${u.version}: ${u.percent}%`,
+    ready: `version ${u.version} is installed, restart to use it`,
+  }[u.state] || `version ${u.version} is available`;
   $('version').textContent = `PoE2 Trader ${state.version}: ${status}.`;
+  // Nothing more to find once a new version is downloading or waiting for a restart.
+  $('btn-check-update').disabled = ['checking', 'downloading', 'ready'].includes(u.state);
 }
 
 function accountStatus(signedIn, ms, error) {
@@ -310,6 +317,10 @@ function wireSettings() {
   $('restore-clipboard').addEventListener('change', (e) => save({ restoreClipboard: e.target.checked }));
   $('advanced-copy').addEventListener('change', (e) => save({ advancedCopy: e.target.checked, rangeMode: e.target.checked ? 'tier' : 'percent' }));
   $('auto-update').addEventListener('change', (e) => save({ autoUpdate: e.target.checked }));
+  $('btn-check-update').addEventListener('click', () => {
+    $('btn-check-update').disabled = true; // renderUpdate() enables it again with the result
+    window.api.checkUpdate();
+  });
   const numeric = (id, key, lo, hi) => $(id).addEventListener('change', (e) => {
     const n = Math.min(hi, Math.max(lo, Number(e.target.value) || lo));
     e.target.value = n;

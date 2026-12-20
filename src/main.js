@@ -110,7 +110,9 @@ function createOverlay() {
   });
 }
 
-function showOverlay() {
+// activate = false shows the window without taking keyboard focus from the game,
+// so the hotkey stays live and the next item can be checked straight away.
+function showOverlay(activate = true) {
   const cursor = screen.getCursorScreenPoint();
   const area = screen.getDisplayNearestPoint(cursor).workArea;
   const height = Math.min(760, area.height - 80);
@@ -119,8 +121,17 @@ function showOverlay() {
   let x = cursorOnRight ? cursor.x - WIDTH - 60 : cursor.x + 60;
   x = Math.max(area.x + 10, Math.min(x, area.x + area.width - WIDTH - 10));
   overlay.setBounds({ x: Math.round(x), y: area.y + 40, width: WIDTH, height });
-  overlay.show();
-  overlay.focus();
+  if (activate) {
+    overlay.show();
+    overlay.focus();
+  } else {
+    overlay.showInactive();
+    overlay.moveTop();
+  }
+}
+
+function overlayFocused() {
+  return !!overlay && !overlay.isDestroyed() && overlay.isVisible() && overlay.isFocused();
 }
 
 function send(channel, payload) {
@@ -212,6 +223,9 @@ function openOnTradeSite(item, filters, sameBase) {
 
 async function copyHoveredItem() {
   const s = settings.get();
+  // After a click in the results window the copy keystroke would go to that
+  // window instead of the game, so give the game the keyboard back first.
+  if (overlayFocused() && win32.focusGame()) await sleep(80);
   // Electron's clipboard calls return promises: every one must be awaited.
   const before = await clipboard.readText();
   const sentinel = `__poe2trader_${Date.now()}__`;
@@ -244,7 +258,7 @@ function presentItem(text, manual) {
     openOnTradeSite(item, filters, false);
     return;
   }
-  showOverlay();
+  showOverlay(manual);
   send('item', { item, filters, settings: settings.get() });
 }
 
@@ -291,10 +305,10 @@ function unregisterHotkey() {
   log('unregister', settings.get().hotkey);
 }
 
-// With "only in game" on, the key is claimed only while PoE2 is focused, so it
-// keeps its normal meaning in every other program.
+// With "only in game" on, the key is claimed only while PoE2 or this app's own
+// results window is focused, so it keeps its normal meaning in every other program.
 function syncHotkey() {
-  const wanted = !settings.get().onlyInGame || !win32.available() || win32.isGameFocused();
+  const wanted = !settings.get().onlyInGame || !win32.available() || win32.isGameFocused() || overlayFocused();
   if (wanted) registerHotkey();
   else unregisterHotkey();
 }
@@ -358,8 +372,8 @@ function setUpdate(next) {
   send('update', update);
 }
 
-// Runs in the background on every start; the app never waits for it.
-async function checkUpdates() {
+// Once, at startup.
+function prepareUpdater() {
   // Its own in-memory session: no pathofexile.com cookies, and every request,
   // redirects included, must match the updater's short list of addresses.
   const ses = session.fromPartition('updater', { cache: false });
@@ -375,11 +389,26 @@ async function checkUpdates() {
       try { updater.removeOldVersions(path.dirname(process.execPath)); } catch (err) { log('cleanup failed:', err.code); }
     }, 15000);
   }
-  const { file, ...result } = await updater.checkForUpdate(updateFetch, app.getVersion());
-  updateFile = file || null;
-  log('update check:', JSON.stringify(result));
-  setUpdate(result);
-  if (result.state === 'available' && update.canInstall && settings.get().autoUpdate) await installUpdate();
+}
+
+let checkingUpdate = false;
+
+// Runs in the background on every start, and again when the user asks in the
+// settings (manual). The app never waits for it. A check the user asked for
+// installs what it finds, whatever the "install automatically" setting says.
+async function checkUpdates(manual) {
+  if (checkingUpdate || update.state === 'downloading' || update.state === 'ready') return;
+  checkingUpdate = true;
+  try {
+    if (manual) setUpdate({ state: 'checking', version: null });
+    const { file, ...result } = await updater.checkForUpdate(updateFetch, app.getVersion());
+    updateFile = file || null;
+    log('update check:', JSON.stringify(result));
+    setUpdate(result);
+  } finally {
+    checkingUpdate = false;
+  }
+  if (update.state === 'available' && update.canInstall && (manual || settings.get().autoUpdate)) await installUpdate();
 }
 
 async function installUpdate() {
@@ -451,6 +480,7 @@ function registerIpc() {
   ipcMain.handle('open-query', (_e, { item, filters, sameBase }) => openOnTradeSite(item, filters, sameBase));
   ipcMain.handle('check-clipboard', () => checkClipboard());
   ipcMain.handle('hide', () => overlay.hide());
+  ipcMain.handle('update-check', () => checkUpdates(true).catch((err) => log('update check failed:', err.message)));
   ipcMain.handle('update-install', () => installUpdate());
   ipcMain.handle('update-restart', () => restartIntoUpdate());
   ipcMain.handle('update-page', () => openExternal(updater.RELEASES_PAGE));
@@ -472,7 +502,8 @@ if (!app.requestSingleInstanceLock()) {
     buildTray();
     setInterval(syncHotkey, 300);
     syncHotkey();
-    checkUpdates().catch((err) => log('update check failed:', err.message));
+    prepareUpdater();
+    checkUpdates(false).catch((err) => log('update check failed:', err.message));
 
     let startupError = null;
     try {
