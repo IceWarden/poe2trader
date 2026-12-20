@@ -1,6 +1,6 @@
 {
   "name": "poe2trader",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Standalone Path of Exile 2 price checker with capped stat ranges",
   "main": "src/main.js",
   "private": true,
