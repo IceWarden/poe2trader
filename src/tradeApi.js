@@ -64,7 +64,8 @@ class TradeApi {
     this.fetchImpl = fetchImpl;
     this.userAgent = userAgent;
     this.onTiming = onTiming;
-    this.signedIn = false; // true once the site applies per-account rate limits
+    this.signedIn = null; // null until the site has answered, see noteAccount
+    this.accountEpoch = 0;
     this.limiters = {
       search: new Limiter([{ max: 5, period: 10 }, { max: 15, period: 60 }, { max: 30, period: 300 }]),
       fetch: new Limiter([{ max: 12, period: 4 }, { max: 16, period: 12 }]),
@@ -75,19 +76,32 @@ class TradeApi {
   // How long the next search would have to wait, for showing in the UI.
   searchWaitMs() { return this.limiters.search.waitMs(); }
 
+  // Call after signing in or out: answers to requests sent before that no longer count.
+  resetAccount(signedIn = null) {
+    this.accountEpoch++;
+    this.signedIn = signedIn;
+  }
+
+  // The site switches from per-IP to per-account limits for signed-in requests.
+  // Answers without those headers (an error page, say) tell us nothing.
+  noteAccount(headers, epoch) {
+    const rules = headers.get('x-rate-limit-rules');
+    if (rules && epoch === this.accountEpoch) this.signedIn = /account/i.test(rules);
+  }
+
   async request(kind, url, init = {}) {
     const limiter = this.limiters[kind];
     const queued = Date.now();
     await limiter.acquire();
     const started = Date.now();
+    const epoch = this.accountEpoch;
     const res = await this.fetchImpl(url, {
       ...init,
       headers: { 'User-Agent': this.userAgent, Accept: 'application/json', ...(init.headers || {}) },
     });
     limiter.update(res.headers);
     if (kind !== 'data') {
-      // The site switches from per-IP to per-account limits for signed-in requests.
-      this.signedIn = /account/i.test(res.headers.get('x-rate-limit-rules') || '');
+      this.noteAccount(res.headers, epoch);
       this.lastMs = Date.now() - started;
       if (this.onTiming) this.onTiming(kind, this.lastMs, this.signedIn, started - queued);
     }
