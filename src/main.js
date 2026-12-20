@@ -24,9 +24,7 @@ let leagues = [];
 let overlay = null;
 let overlayReady = null; // resolves once the window's page can receive messages
 let tray = null;
-let hotkeyRegistered = false;
 let busy = false;
-let registerFailLogged = false;
 let update = { state: 'checking', version: null };
 // Requests go through Chromium's network stack so they carry the cookies from
 // the in-app pathofexile.com sign-in window (see openSignIn). The app never
@@ -306,48 +304,68 @@ async function onHotkey() {
   }
 }
 
-// ---------- hotkey ----------
+// ---------- hotkeys ----------
 
-function registerHotkey() {
-  if (hotkeyRegistered) return true;
+// Opens the window with whatever it showed last. It takes the keyboard, so Esc hides it again.
+function onWindowHotkey() {
+  // Taking focus in the middle of a copy would send the Ctrl+C to this window.
+  if (!busy) showOverlay();
+}
+
+// Keyed by the setting that holds the accelerator.
+const hotkeys = {
+  hotkey: { run: onHotkey, registered: false, failLogged: false },
+  windowHotkey: { run: onWindowHotkey, registered: false, failLogged: false },
+};
+
+function registerHotkey(name) {
+  const entry = hotkeys[name];
+  if (entry.registered) return;
+  const accelerator = settings.get()[name];
   try {
-    hotkeyRegistered = globalShortcut.register(settings.get().hotkey, onHotkey);
+    entry.registered = globalShortcut.register(accelerator, entry.run);
   } catch {
-    hotkeyRegistered = false;
+    entry.registered = false;
   }
-  if (hotkeyRegistered || !registerFailLogged) log('register', settings.get().hotkey, hotkeyRegistered ? 'ok' : 'FAILED (another program may own this key)');
-  registerFailLogged = !hotkeyRegistered;
-  return hotkeyRegistered;
+  if (entry.registered || !entry.failLogged) log('register', name, accelerator, entry.registered ? 'ok' : 'FAILED (another program may own this key)');
+  entry.failLogged = !entry.registered;
 }
 
-function unregisterHotkey() {
-  if (!hotkeyRegistered) return;
-  globalShortcut.unregister(settings.get().hotkey);
-  hotkeyRegistered = false;
-  log('unregister', settings.get().hotkey);
+function unregisterHotkey(name) {
+  const entry = hotkeys[name];
+  if (!entry.registered) return;
+  const accelerator = settings.get()[name];
+  globalShortcut.unregister(accelerator);
+  entry.registered = false;
+  log('unregister', name, accelerator);
 }
 
-// With "only in game" on, the key is claimed only while PoE2 or this app's own
-// results window is focused, so it keeps its normal meaning in every other program.
-function syncHotkey() {
+// With "only in game" on, the keys are claimed only while PoE2 or this app's own
+// results window is focused, so they keep their normal meaning in every other program.
+function syncHotkeys() {
   const wanted = !settings.get().onlyInGame || !win32.available() || win32.isGameFocused() || overlayFocused();
-  if (wanted) registerHotkey();
-  else unregisterHotkey();
+  for (const name of Object.keys(hotkeys)) {
+    if (wanted) registerHotkey(name);
+    else unregisterHotkey(name);
+  }
 }
 
-function changeHotkey(accelerator) {
-  const previous = settings.get().hotkey;
-  if (accelerator === previous) return { ok: true };
-  unregisterHotkey();
+function changeHotkey(name, accelerator) {
+  const current = settings.get();
+  if (accelerator === current[name]) return { ok: true };
+  if (Object.keys(hotkeys).some((other) => current[other] === accelerator)) {
+    return { ok: false, error: `"${accelerator}" is already used by the other hotkey.` };
+  }
+  unregisterHotkey(name);
   let ok = false;
-  try { ok = globalShortcut.register(accelerator, onHotkey); } catch { ok = false; }
+  try { ok = globalShortcut.register(accelerator, hotkeys[name].run); } catch { ok = false; }
   if (!ok) {
-    syncHotkey();
+    syncHotkeys();
     return { ok: false, error: `"${accelerator}" could not be registered. Another program may be using it.` };
   }
   globalShortcut.unregister(accelerator);
-  settings.set({ hotkey: accelerator });
-  syncHotkey();
+  settings.set({ [name]: accelerator });
+  syncHotkeys();
   buildTray();
   return { ok: true };
 }
@@ -371,7 +389,7 @@ function buildTray() {
   tray.setToolTip(`PoE2 Trader — price check: ${settings.get().hotkey}`);
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: `Price check hotkey: ${settings.get().hotkey}`, enabled: false },
-    { label: 'Open window', click: () => showOverlay() },
+    { label: `Open window (${settings.get().windowHotkey})`, click: () => showOverlay() },
     { label: 'Price check clipboard', click: () => checkClipboard() },
     { type: 'separator' },
     { label: 'Quit', click: () => { app.isQuitting = true; app.quit(); } },
@@ -481,11 +499,12 @@ function registerIpc() {
   ipcMain.handle('sign-out', () => signOut());
   ipcMain.handle('check-account', () => checkAccount());
   ipcMain.handle('set-settings', (_e, patch) => {
-    const { hotkey, ...rest } = patch || {};
+    const { hotkey, windowHotkey, ...rest } = patch || {};
     let result = { ok: true };
-    if (hotkey) result = changeHotkey(hotkey);
+    if (hotkey) result = changeHotkey('hotkey', hotkey);
+    else if (windowHotkey) result = changeHotkey('windowHotkey', windowHotkey);
     settings.set(rest);
-    syncHotkey();
+    syncHotkeys();
     return { ...result, settings: settings.get() };
   });
   ipcMain.handle('bands', (_e, { item, pct }) => defaultFilters(item, { ...settings.get(), rangePct: pct, rangeMode: 'percent' }));
@@ -523,8 +542,8 @@ if (!app.requestSingleInstanceLock()) {
     registerIpc();
     createOverlay();
     buildTray();
-    setInterval(syncHotkey, 300);
-    syncHotkey();
+    setInterval(syncHotkeys, 300);
+    syncHotkeys();
     prepareUpdater();
     checkUpdates(false).catch((err) => log('update check failed:', err.message));
     checkAccount(); // in the background; the window shows the result when it arrives
