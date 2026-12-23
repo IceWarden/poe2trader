@@ -55,6 +55,18 @@ function focusGame() {
   }
 }
 
+// The window that had the keyboard before this app took it, whatever program it is.
+let previousWindow = null;
+function rememberForeground() {
+  previousWindow = user32 ? user32.GetForegroundWindow() : null;
+}
+
+function restoreForeground() {
+  const hwnd = previousWindow;
+  previousWindow = null;
+  return !!hwnd && !!user32.SetForegroundWindow(hwnd);
+}
+
 function key(vk, up) {
   user32.keybd_event(vk, user32.MapVirtualKeyW(vk, 0) & 0xff, up ? KEYEVENTF_KEYUP : 0, 0);
 }
@@ -74,4 +86,4 @@ function sendCopy(advanced) {
   return true;
 }
 
-module.exports = { available: () => !!user32, foregroundTitle, isGameFocused, focusGame, sendCopy, GAME_TITLE };
+module.exports = { available: () => !!user32, foregroundTitle, isGameFocused, focusGame, rememberForeground, restoreForeground, sendCopy, GAME_TITLE };

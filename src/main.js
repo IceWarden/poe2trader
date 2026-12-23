@@ -7,19 +7,21 @@ const path = require('path');
 const { Settings } = require('./settings');
 const { StatDb } = require('./stats');
 const { parseItem } = require('./parser');
-const { defaultFilters, buildQuery } = require('./query');
+const { BaseDb } = require('./bases');
+const { defaultFilters, defaultSameBase, buildQuery } = require('./query');
 const { TradeApi, tradeSiteQueryUrl } = require('./tradeApi');
 const { priceCheck } = require('./pricecheck');
 const { isSiteUrl, parseHttps, mayOpenExternally } = require('./urls');
 const updater = require('./updater');
 const win32 = require('./win');
 
-const STATS_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+const DATA_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const WIDTH = 480;
 const LOG_MAX_BYTES = 1024 * 1024;
 
 let settings;
 let statDb = new StatDb([]);
+let baseDb = new BaseDb([]);
 let leagues = [];
 let overlay = null;
 let overlayReady = null; // resolves once the window's page can receive messages
@@ -66,21 +68,32 @@ function openExternal(url) {
 
 // ---------- trade data ----------
 
-async function loadStats() {
-  const cacheFile = path.join(app.getPath('userData'), 'stats-cache.json');
+// A day-old copy is good enough, and any copy is better than nothing.
+async function loadCached(name, fetchGroups) {
+  const cacheFile = path.join(app.getPath('userData'), name);
   let cached = null;
   try { cached = JSON.parse(fs.readFileSync(cacheFile, 'utf8')); } catch { /* no cache yet */ }
-  if (cached && Date.now() - cached.savedAt < STATS_MAX_AGE_MS) {
-    statDb = new StatDb(cached.groups);
-    return;
-  }
+  if (cached && Date.now() - cached.savedAt < DATA_MAX_AGE_MS) return cached.groups;
   try {
-    const groups = await api.stats();
-    statDb = new StatDb(groups);
+    const groups = await fetchGroups();
     fs.writeFileSync(cacheFile, JSON.stringify({ savedAt: Date.now(), groups }));
+    return groups;
   } catch (err) {
-    if (cached) statDb = new StatDb(cached.groups); // stale is better than nothing
-    else throw err;
+    if (cached) return cached.groups;
+    throw err;
+  }
+}
+
+async function loadStats() {
+  statDb = new StatDb(await loadCached('stats-cache.json', () => api.stats()));
+}
+
+// Without the list, only the bases of magic items are unknown.
+async function loadBases() {
+  try {
+    baseDb = new BaseDb(await loadCached('items-cache.json', () => api.items()));
+  } catch (err) {
+    log('could not load item bases:', err.message);
   }
 }
 
@@ -101,6 +114,7 @@ function createOverlay() {
     frame: false,
     resizable: true,
     skipTaskbar: true,
+    focusable: false, // see setKeyboard
     alwaysOnTop: true,
     backgroundColor: '#14110e',
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
@@ -111,28 +125,76 @@ function createOverlay() {
   overlay.setAlwaysOnTop(true, 'screen-saver'); // above a windowed-fullscreen game
   overlayReady = overlay.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
   overlay.on('close', (e) => {
-    if (!app.isQuitting) { e.preventDefault(); overlay.hide(); }
+    if (!app.isQuitting) { e.preventDefault(); hideOverlay(); }
   });
+  // The user clicked another program. Windows is still switching at this point, and
+  // changing this window now would leave the keyboard with neither of the two.
+  overlay.on('blur', () => setTimeout(() => {
+    if (!app.isQuitting && !overlay.isDestroyed() && !overlay.isFocused()) setKeyboard(false);
+  }, 100));
+  overlay.on('resized', saveLockedBounds);
 }
 
-// activate = false shows the window without taking keyboard focus from the game,
-// so the hotkey stays live and the next item can be checked straight away.
-function showOverlay(activate = true) {
+// Where the window opens: its locked place, or else the edge of the screen away from
+// the cursor. Item tooltips open towards the middle, so right next to the cursor it
+// would cover the item's stats.
+function overlayBounds() {
+  const { windowLocked, windowBounds } = settings.get();
+  if (windowLocked && windowBounds) {
+    const area = screen.getDisplayMatching(windowBounds).workArea;
+    const width = Math.min(windowBounds.width, area.width);
+    const height = Math.min(windowBounds.height, area.height);
+    // Pulled back on screen in case a monitor was removed or changed.
+    return {
+      x: Math.max(area.x, Math.min(windowBounds.x, area.x + area.width - width)),
+      y: Math.max(area.y, Math.min(windowBounds.y, area.y + area.height - height)),
+      width, height,
+    };
+  }
   const cursor = screen.getCursorScreenPoint();
   const area = screen.getDisplayNearestPoint(cursor).workArea;
-  const height = Math.min(760, area.height - 80);
-  // Open on the opposite side of the cursor so the hovered item stays visible.
   const cursorOnRight = cursor.x > area.x + area.width / 2;
-  let x = cursorOnRight ? cursor.x - WIDTH - 60 : cursor.x + 60;
-  x = Math.max(area.x + 10, Math.min(x, area.x + area.width - WIDTH - 10));
-  overlay.setBounds({ x: Math.round(x), y: area.y + 40, width: WIDTH, height });
-  if (activate) {
-    overlay.show();
+  return {
+    x: cursorOnRight ? area.x + 10 : area.x + area.width - WIDTH - 10,
+    y: area.y + 40, width: WIDTH, height: Math.min(760, area.height - 80),
+  };
+}
+
+// Shows the window without taking keyboard focus from the game, see setKeyboard.
+function showOverlay() {
+  overlay.setBounds(overlayBounds());
+  overlay.showInactive();
+  overlay.moveTop();
+}
+
+function hideOverlay() {
+  setKeyboard(false);
+  overlay.hide();
+}
+
+// The window cannot be activated, so clicking or dragging it leaves the keyboard with
+// the game. Only typing needs the keyboard: the page asks for it when a number box or
+// the settings are clicked, and it goes back to the previous program afterwards.
+let keyboard = false;
+function setKeyboard(on) {
+  if (on === keyboard) return;
+  keyboard = on;
+  if (on) {
+    win32.rememberForeground();
+    overlay.setFocusable(true);
+    overlay.setSkipTaskbar(true); // setFocusable(true) puts it in the taskbar
     overlay.focus();
   } else {
-    overlay.showInactive();
-    overlay.moveTop();
+    // If the user has already moved on to another program, that one keeps the keyboard.
+    if (!overlay.isFocused()) win32.rememberForeground();
+    // This also activates whatever window is next in line, even the taskbar.
+    overlay.setFocusable(false);
+    win32.restoreForeground();
   }
+}
+
+function saveLockedBounds() {
+  if (settings.get().windowLocked && overlay.isVisible()) settings.set({ windowBounds: overlay.getBounds() });
 }
 
 function overlayFocused() {
@@ -189,7 +251,7 @@ async function checkAccount() {
 }
 
 function openSignIn() {
-  overlay.hide(); // the overlay is always-on-top and would cover the sign-in page
+  hideOverlay(); // the overlay is always-on-top and would cover the sign-in page
   if (signInWindow) { signInWindow.focus(); return; }
   signInWindow = new BrowserWindow({
     width: 1000, height: 820, title: 'Sign in to pathofexile.com', autoHideMenuBar: true,
@@ -243,9 +305,13 @@ function openOnTradeSite(item, filters, sameBase) {
 
 async function copyHoveredItem() {
   const s = settings.get();
-  // After a click in the results window the copy keystroke would go to that
-  // window instead of the game, so give the game the keyboard back first.
-  if (overlayFocused() && win32.focusGame()) await sleep(80);
+  // While a number is being typed in the results window, the copy keystroke would
+  // go to that window instead of the game, so give the game the keyboard back first.
+  if (overlayFocused()) {
+    setKeyboard(false);
+    win32.focusGame();
+    await sleep(80);
+  }
   // Electron's clipboard calls return promises: every one must be awaited.
   const before = await clipboard.readText();
   const sentinel = `__poe2trader_${Date.now()}__`;
@@ -263,7 +329,7 @@ async function copyHoveredItem() {
 }
 
 function presentItem(text, manual) {
-  const item = parseItem(text, statDb);
+  const item = parseItem(text, statDb, baseDb);
   log('parse', item ? `ok: ${item.rarity} ${item.itemClass}, ${item.mods.length} mods` : 'not an item');
   if (!item) {
     if (manual) {
@@ -275,11 +341,11 @@ function presentItem(text, manual) {
   const filters = defaultFilters(item, settings.get());
   if (settings.get().hotkeyAction === 'browser' && !manual) {
     // Fast path: hand the capped search to the official site in the user's own browser.
-    openOnTradeSite(item, filters, false);
+    openOnTradeSite(item, filters, defaultSameBase(item));
     return;
   }
-  showOverlay(manual);
-  send('item', { item, filters, settings: settings.get() });
+  showOverlay();
+  send('item', { item, filters, sameBase: defaultSameBase(item), settings: settings.get() });
 }
 
 async function checkClipboard() {
@@ -306,10 +372,10 @@ async function onHotkey() {
 
 // ---------- hotkeys ----------
 
-// Opens the window with whatever it showed last. It takes the keyboard, so Esc hides it again.
+// Opens the window with whatever it showed last, or hides it.
 function onWindowHotkey() {
-  // Taking focus in the middle of a copy would send the Ctrl+C to this window.
-  if (!busy) showOverlay();
+  if (overlay.isVisible()) hideOverlay();
+  else showOverlay();
 }
 
 // Keyed by the setting that holds the accelerator.
@@ -508,12 +574,14 @@ function registerIpc() {
     return { ...result, settings: settings.get() };
   });
   ipcMain.handle('bands', (_e, { item, pct }) => defaultFilters(item, { ...settings.get(), rangePct: pct, rangeMode: 'percent' }));
-  ipcMain.handle('search', async (_e, { item, filters, auto, sameBase, seq }) => {
+  let latestSearch = 0;
+  ipcMain.handle('search', async (_e, { item, filters, auto, pct, sameBase, seq }) => {
+    latestSearch = seq;
     try {
       const started = Date.now();
       const onProgress = (summary) => send('search-progress', { seq, ...summary });
-      const result = await priceCheck(api, item, filters, settings.get(), { auto, sameBase, onProgress });
-      log('search', `${result.total} matches, widened x${result.widened}, dropped ${result.dropped}, ${Date.now() - started} ms`);
+      const result = await priceCheck(api, item, filters, Number.isFinite(pct) ? { ...settings.get(), rangePct: pct, rangeMode: 'percent' } : settings.get(), { auto, sameBase, onProgress, isCurrent: () => seq === latestSearch });
+      log('search', `${result.total} matches, widened x${result.widened}, dropped ${result.dropped}${result.loose ? ', other bases' : ''}, ${Date.now() - started} ms`);
       return result;
     } catch (err) {
       return { error: err.message };
@@ -521,7 +589,9 @@ function registerIpc() {
   });
   ipcMain.handle('open-query', (_e, { item, filters, sameBase }) => openOnTradeSite(item, filters, sameBase));
   ipcMain.handle('check-clipboard', () => checkClipboard());
-  ipcMain.handle('hide', () => overlay.hide());
+  ipcMain.handle('hide', () => hideOverlay());
+  ipcMain.handle('want-keyboard', (_e, on) => setKeyboard(!!on));
+  ipcMain.handle('set-locked', (_e, on) => settings.set(on ? { windowLocked: true, windowBounds: overlay.getBounds() } : { windowLocked: false }));
   ipcMain.handle('update-check', () => checkUpdates(true).catch((err) => log('update check failed:', err.message)));
   ipcMain.handle('update-install', () => installUpdate());
   ipcMain.handle('update-restart', () => restartIntoUpdate());
@@ -550,7 +620,7 @@ if (!app.requestSingleInstanceLock()) {
 
     let startupError = null;
     try {
-      await Promise.all([loadStats(), loadLeagues()]);
+      await Promise.all([loadStats(), loadBases(), loadLeagues()]);
     } catch (err) {
       startupError = `Could not load trade data: ${err.message}`;
     }

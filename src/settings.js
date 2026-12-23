@@ -14,6 +14,8 @@ const DEFAULTS = {
   onlyInGame: true, // hotkeys are only active while PoE2 is the focused window
   restoreClipboard: true,
   advancedCopy: false, // send Ctrl+Alt+C to get tier ranges in the item text
+  windowLocked: false, // open at windowBounds every time instead of next to the item
+  windowBounds: null, // { x, y, width, height }, saved while locked
   autoUpdate: true, // install new releases by itself; off = only say there is one
 };
 
@@ -33,6 +35,8 @@ const VALID = {
   onlyInGame: bool,
   restoreClipboard: bool,
   advancedCopy: bool,
+  windowLocked: bool,
+  windowBounds: (v) => v === null || (typeof v === 'object' && ['x', 'y', 'width', 'height'].every((k) => Number.isInteger(v[k])) && v.width > 0 && v.height > 0),
   autoUpdate: bool,
 };
 

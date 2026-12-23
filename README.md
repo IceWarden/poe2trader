@@ -29,12 +29,21 @@ To remove it, quit it, then delete the exe, `%LOCALAPPDATA%\poe2trader` (the unp
 The game must run in Windowed or Windowed Fullscreen mode for the window to appear on top of it.
 
 - **F4** over an item: copies the item (the app presses Ctrl+C for you), searches, shows results.
-- **Shift+F4**: opens the window without a price check, showing whatever it showed last.
+- **Shift+F4**: opens the window without a price check, showing whatever it showed last. Press it again to hide it.
+- The window leaves the keyboard with the game, even when you click or drag it. It only takes it while
+  you type in a number box or use the settings.
+- **Padlock**: drag the window where you want it and click the padlock, and it always opens there. While
+  unlocked it opens at the side of the screen away from the item.
 - Tick or untick stats, edit min/max, press **Search** to re-run exactly what you set.
-- **±5 / 10 / 20 / 30%** buttons change the range for all stats at once.
+- **Total Armour / Evasion / Energy Shield** and **Total Physical / Elemental / Total DPS** are compared at 20%
+  quality, like the trade site does. Armour is only compared with the same mix of defences: a pure armour
+  piece never with evasion or energy shield gear. Mods already in a total start unticked.
+- White and blue items are searched by base, rarity and minimum **item level**. Untick **Same base** to look wider.
+- **±5 / 10 / 20 / 30%** buttons change the range for all stats at once and search again.
 - If too few listings match, ranges are widened ×3, and then listings missing one of the ticked
-  stats are allowed. The status line says when that happened.
-- **Esc** hides the window. **Open on trade site** opens the ticked stats and ranges on the official
+  stats (up to half, if there are still none) are allowed. Blue items without any match are also compared with other
+  bases and rares. The status line says when that happened.
+- **✕** hides the window, and so does **Esc** while it has the keyboard. **Open on trade site** opens the ticked stats and ranges on the official
   site in your browser immediately, without waiting for this window's search.
 - Out of game: copy an item with Ctrl+C, then use **Price check the clipboard** (window or tray menu).
 

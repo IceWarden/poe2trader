@@ -5,6 +5,8 @@
 const BASE = 'https://www.pathofexile.com/api/trade2';
 const USER_AGENT = `poe2trader/${require('../package.json').version} (standalone price checker)`;
 
+const SEARCH_CACHE_MS = 60 * 1000;
+
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 class Limiter {
@@ -27,8 +29,10 @@ class Limiter {
     return wait;
   }
 
-  async acquire() {
-    for (let wait = this.waitMs(); wait > 0; wait = this.waitMs()) await sleep(wait);
+  // isCurrent: asked while waiting, so a request nobody needs any more is not sent.
+  async acquire(isCurrent = () => true) {
+    for (let wait = this.waitMs(); wait > 0 && isCurrent(); wait = this.waitMs()) await sleep(Math.min(wait, 250));
+    if (!isCurrent()) throw new Error('Replaced by a newer search.');
     const now = Date.now();
     for (const rule of this.rules) rule.stamps.push(now);
   }
@@ -66,6 +70,7 @@ class TradeApi {
     this.onTiming = onTiming;
     this.signedIn = null; // null until the site has answered, see noteAccount
     this.accountEpoch = 0;
+    this.recent = new Map(); // search answers, see searchCached
     this.limiters = {
       search: new Limiter([{ max: 5, period: 10 }, { max: 15, period: 60 }, { max: 30, period: 300 }]),
       fetch: new Limiter([{ max: 12, period: 4 }, { max: 16, period: 12 }]),
@@ -89,10 +94,10 @@ class TradeApi {
     if (rules && epoch === this.accountEpoch) this.signedIn = /account/i.test(rules);
   }
 
-  async request(kind, url, init = {}) {
+  async request(kind, url, init = {}, isCurrent = undefined) {
     const limiter = this.limiters[kind];
     const queued = Date.now();
-    await limiter.acquire();
+    await limiter.acquire(isCurrent);
     const started = Date.now();
     const epoch = this.accountEpoch;
     const res = await this.fetchImpl(url, {
@@ -127,12 +132,29 @@ class TradeApi {
     return (await this.request('data', `${BASE}/data/stats`)).result;
   }
 
-  search(league, body) {
+  async items() {
+    return (await this.request('data', `${BASE}/data/items`)).result;
+  }
+
+  search(league, body, isCurrent) {
     return this.request('search', `${BASE}/search/poe2/${encodeURIComponent(league)}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
-    });
+    }, isCurrent);
+  }
+
+  // Going back to a range that was just searched gives the same answer at once,
+  // without using up the site's search limit.
+  async searchCached(league, body, isCurrent) {
+    const now = Date.now();
+    for (const [k, r] of this.recent) if (now - r.at > SEARCH_CACHE_MS) this.recent.delete(k);
+    const cacheKey = JSON.stringify([league, body]);
+    const known = this.recent.get(cacheKey);
+    if (known) return known.answer;
+    const answer = await this.search(league, body, isCurrent);
+    this.recent.set(cacheKey, { at: Date.now(), answer });
+    return answer;
   }
 
   async fetchListings(ids, queryId) {

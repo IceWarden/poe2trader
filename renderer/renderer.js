@@ -30,10 +30,10 @@ function renderRangeButtons() {
       state.pct = pct;
       const bands = await window.api.bands({ item: state.item, pct });
       const byId = new Map(bands.map((f) => [f.id, f]));
-      state.filters = state.filters.map((f) => ({ ...f, min: byId.get(f.id).min, max: byId.get(f.id).max }));
+      state.filters = state.filters.map((f) => (f.fixed ? f : { ...f, min: byId.get(f.id).min, max: byId.get(f.id).max }));
       renderRangeButtons();
       renderMods();
-      runSearch(false);
+      runSearch(true, pct); // widens like the first search, so every range can find something
     });
     box.append(b);
   }
@@ -56,7 +56,7 @@ function renderMods() {
     cb.checked = f.enabled;
     cb.addEventListener('change', () => { state.filters[i].enabled = cb.checked; row.classList.toggle('off', !cb.checked); });
     const text = el('div', 'mod-text', f.raw);
-    if (f.type !== 'explicit') text.append(el('span', 'mod-tag', f.type));
+    if (f.type !== 'explicit' && f.type !== 'total') text.append(el('span', 'mod-tag', f.type));
     const num = (key) => {
       const input = el('input');
       input.type = 'number';
@@ -64,7 +64,7 @@ function renderMods() {
       input.value = f[key] == null ? '' : f[key];
       input.disabled = f.value == null;
       input.addEventListener('input', () => { state.filters[i][key] = input.value === '' ? null : Number(input.value); });
-      input.addEventListener('keydown', (e) => { if (e.key === 'Enter') runSearch(false); });
+      input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { input.blur(); runSearch(false); } });
       return input;
     };
     row.append(cb, text, num('min'), num('max'));
@@ -92,7 +92,7 @@ function renderResults(result) {
     card.append(top);
     const stats = el('div', 'listing-stats');
     for (const f of active) {
-      const s = l.stats[f.id];
+      const s = [f.id, ...(f.alts || [])].map((id) => l.stats[id]).find(Boolean);
       if (!s) continue;
       const cls = s.value == null || f.value == null || s.value === f.value ? '' : s.value > f.value ? 'up' : 'down';
       stats.append(el('div', cls, s.text));
@@ -114,21 +114,23 @@ function applySummary(result, loading) {
   }
   const shown = result.listings ? result.listings.length : Math.min(10, result.total);
   let status = result.total === 0
-    ? 'No listings match. Untick a stat or widen the range.'
+    ? 'No listings match. Untick a stat or a total, or pick a wider range.'
     : `${result.total} listing${result.total === 1 ? '' : 's'} match; ${loading ? 'loading' : 'showing'} the ${shown} cheapest${loading ? '…' : '.'}`;
   if (result.widened > 1) status += ` Ranges were widened ×${result.widened} to find enough.`;
+  if (result.loose) status += ' Other bases and rare items are included.';
   if (result.dropped) status += ` Listings may be missing ${result.dropped} of the ticked stats.`;
   $('status').textContent = status;
 }
 
-async function runSearch(auto) {
+// pct: the range button's percentage, when it is not the default from the settings.
+async function runSearch(auto, pct) {
   if (!state.item) return;
   const seq = ++state.searchSeq;
   $('btn-search').disabled = true;
   $('status').textContent = 'Searching…';
   $('results').replaceChildren();
   const result = await window.api.search({
-    item: state.item, filters: state.filters, auto, sameBase: $('same-base').checked, seq,
+    item: state.item, filters: state.filters, auto, pct, sameBase: $('same-base').checked, seq,
   });
   if (seq !== state.searchSeq) return; // a newer search replaced this one
   $('btn-search').disabled = false;
@@ -140,7 +142,9 @@ async function runSearch(auto) {
   renderResults(result);
 }
 
-function showItem({ item, filters, settings }) {
+function showItem({ item, filters, sameBase, settings }) {
+  state.searchSeq++; // an answer for the previous item must not show up under this one
+  $('btn-search').disabled = false;
   state.item = item;
   state.filters = filters;
   state.settings = settings;
@@ -153,7 +157,7 @@ function showItem({ item, filters, settings }) {
   $('item-name').textContent = item.name || 'Unknown item';
   $('item-sub').textContent = [item.rarity, item.baseType && item.baseType !== item.name ? item.baseType : item.itemClass,
     item.itemLevel ? `ilvl ${item.itemLevel}` : null, settings.league].filter(Boolean).join(' · ');
-  $('same-base').checked = false;
+  $('same-base').checked = sameBase;
   $('same-base-wrap').hidden = !(item.baseType && item.category && item.rarity !== 'Unique');
   $('unmatched').textContent = item.unmatched.length ? `Not searchable: ${item.unmatched.join(' | ')}` : '';
   renderRangeButtons();
@@ -193,6 +197,7 @@ async function loadState() {
   state.settings = s.settings;
   state.leagues = s.leagues;
   renderHotkeys();
+  renderLock();
   $('only-in-game').checked = s.settings.onlyInGame;
   $('hotkey-action').value = s.settings.hotkeyAction;
   $('status-opt').value = s.settings.status;
@@ -260,6 +265,13 @@ function renderAccount({ state: account, ms }) {
   $('account-status').textContent = text + (ms ? ` Last request took ${(ms / 1000).toFixed(1)} s.` : '');
   $('welcome-account-text').textContent = account === 'out' ? 'You are not signed in to the trade site.' : text;
   $('welcome-account').hidden = account !== 'out' && account !== 'unknown';
+}
+
+function renderLock() {
+  const locked = state.settings.windowLocked;
+  document.body.classList.toggle('locked', locked);
+  $('btn-lock').textContent = locked ? '\u{1F512}' : '\u{1F513}';
+  $('btn-lock').title = locked ? 'Locked: always opens here. Click to unlock.' : 'Unlocked: opens away from the item. Drag the window where you want it, then click to lock it there.';
 }
 
 async function save(patch) {
@@ -345,8 +357,31 @@ function wireSettings() {
 // ---------- wiring ----------
 
 $('btn-close').addEventListener('click', () => window.api.hide());
-$('btn-settings').addEventListener('click', () => { settingsMessage(''); showView($('view-settings').hidden ? 'settings' : 'check'); });
-$('btn-settings-done').addEventListener('click', () => { stopRecording(); showView('check'); });
+$('btn-lock').addEventListener('click', async () => {
+  state.settings = await window.api.setLocked(!state.settings.windowLocked);
+  renderLock();
+});
+function closeSettings() {
+  stopRecording();
+  showView('check');
+  window.api.wantKeyboard(false);
+}
+$('btn-settings').addEventListener('click', () => {
+  if (!$('view-settings').hidden) { closeSettings(); return; }
+  settingsMessage('');
+  showView('settings');
+  window.api.wantKeyboard(true);
+});
+$('btn-settings-done').addEventListener('click', closeSettings);
+// The window leaves the keyboard with the game except while something is typed here.
+const needsKeyboard = (node) => !!node && !!node.closest && !!node.closest('#view-settings, #mods input[type=number]');
+window.addEventListener('pointerdown', (e) => {
+  if (needsKeyboard(e.target)) { window.api.wantKeyboard(true); return; }
+  if (document.activeElement && document.activeElement.matches('input[type=number]')) document.activeElement.blur();
+});
+$('mods').addEventListener('focusout', (e) => {
+  if (e.target.matches('input[type=number]') && document.hasFocus() && !needsKeyboard(e.relatedTarget)) window.api.wantKeyboard(false);
+});
 $('btn-clipboard').addEventListener('click', () => window.api.checkClipboard());
 $('btn-search').addEventListener('click', () => runSearch(false));
 // Opens the current ticked stats and ranges on the official site straight away,

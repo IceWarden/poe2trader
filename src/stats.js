@@ -30,6 +30,9 @@ function slotMask(text) {
 }
 
 const LOCAL_SUFFIX = / \(local\)$/;
+// The weapon version of "#% increased Critical Hit Chance". The site gives it the same
+// text as the global one, without "(Local)", and it is the only one weapons have.
+const UNMARKED_LOCAL = /\.stat_2375316951$/;
 
 class StatDb {
   constructor(groups) {
@@ -40,13 +43,16 @@ class StatDb {
         const type = e.type || group.id;
         let key = normKey(e.text);
         let target = this.plain;
-        if (LOCAL_SUFFIX.test(key)) {
+        if (LOCAL_SUFFIX.test(key) || UNMARKED_LOCAL.test(e.id)) {
           key = key.replace(LOCAL_SUFFIX, '');
           target = this.local;
         }
         if (!target.has(type)) target.set(type, new Map());
         const byKey = target.get(type);
-        if (!byKey.has(key)) byKey.set(key, { id: e.id, text: e.text, type, mask: slotMask(e.text) });
+        const first = byKey.get(key);
+        if (!first) byKey.set(key, { id: e.id, text: e.text, type, mask: slotMask(e.text), alts: [] });
+        // Same text, other id: nothing on the item says which one it has.
+        else if (first.text === e.text && first.id !== e.id) first.alts.push(e.id);
       }
     }
   }
@@ -59,16 +65,18 @@ class StatDb {
     return preferLocal ? l || p : p || l;
   }
 
-  // Returns { id, text, type, values, value } or null.
+  // Returns { id, alts, text, type, values, value } or null.
+  // opts.preferLocal: true, false, or a function of the stat's key.
   match(line, type, opts = {}) {
     const clean = stripMarkup(line).trim();
     const numbers = (clean.match(NUMBER) || []).map(Number);
     const tryKey = (key, sign) => {
-      const entry = this.lookup(type, key, opts.preferLocal);
+      const preferLocal = typeof opts.preferLocal === 'function' ? opts.preferLocal(key) : opts.preferLocal;
+      const entry = this.lookup(type, key, preferLocal);
       if (!entry) return null;
       const values = numbers.filter((_, i) => entry.mask[i] !== false).map((n) => n * sign);
       const value = values.length ? values.reduce((a, b) => a + b, 0) / values.length : null;
-      return { id: entry.id, text: entry.text, type: entry.type, values, value };
+      return { id: entry.id, alts: entry.alts, text: entry.text, type: entry.type, values, value };
     };
     const key = normKey(clean);
     let hit = tryKey(key, 1);

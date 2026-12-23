@@ -10,6 +10,8 @@ contextBridge.exposeInMainWorld('api', {
   signIn: () => ipcRenderer.invoke('sign-in'),
   signOut: () => ipcRenderer.invoke('sign-out'),
   checkAccount: () => ipcRenderer.invoke('check-account'),
+  wantKeyboard: (on) => ipcRenderer.invoke('want-keyboard', on),
+  setLocked: (on) => ipcRenderer.invoke('set-locked', on),
   hide: () => ipcRenderer.invoke('hide'),
   openQuery: (payload) => ipcRenderer.invoke('open-query', payload),
   checkUpdate: () => ipcRenderer.invoke('update-check'),
