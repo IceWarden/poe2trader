@@ -139,8 +139,8 @@ function defaultSameBase(item) {
 
 const RARITY = { Normal: 'normal', Magic: 'magic' };
 
-// opts.minMatch relaxes the search to "at least this many of the ticked stats".
-// opts.anyRarity compares a magic item with rares too.
+// Searches for exactly the ticked filters. Whatever the window shows as ticked must apply
+// to every result, and the same query is what "Open on trade site" opens.
 function buildQuery(item, filters, opts = {}) {
   const query = { status: { option: opts.status || 'available' } };
   const typeFilters = {};
@@ -152,7 +152,7 @@ function buildQuery(item, filters, opts = {}) {
     typeFilters.rarity = { option: 'unique' };
   } else if (item.category) {
     typeFilters.category = { option: item.category };
-    typeFilters.rarity = { option: (!opts.anyRarity && RARITY[item.rarity]) || 'nonunique' };
+    typeFilters.rarity = { option: RARITY[item.rarity] || 'nonunique' };
     if (opts.sameBase && item.baseType) query.type = item.baseType;
   } else if (item.name) {
     query.type = item.baseType || item.name; // currency, gems and other stackables
@@ -175,10 +175,7 @@ function buildQuery(item, filters, opts = {}) {
     if (entries.length > 1) eitherOf.push(entries);
     else statFilters.push(entries[0]);
   }
-  // An item only ever has one of the ids, so counting them all together is safe.
-  query.stats = opts.minMatch && opts.minMatch < statFilters.length + eitherOf.length
-    ? [{ type: 'count', value: { min: opts.minMatch }, filters: [...statFilters, ...eitherOf.flat()] }]
-    : [{ type: 'and', filters: statFilters }, ...eitherOf.map((entries) => ({ type: 'count', value: { min: 1 }, filters: entries }))];
+  query.stats = [{ type: 'and', filters: statFilters }, ...eitherOf.map((entries) => ({ type: 'count', value: { min: 1 }, filters: entries }))];
   query.filters = {};
   if (Object.keys(typeFilters).length) query.filters.type_filters = { filters: typeFilters };
   if (Object.keys(equipment).length) query.filters.equipment_filters = { filters: equipment };
@@ -186,4 +183,4 @@ function buildQuery(item, filters, opts = {}) {
   return { query, sort: { price: 'asc' } };
 }
 
-module.exports = { bandFor, defaultFilters, defaultSameBase, widenFilters, buildQuery, totals, isStat, isBanded };
+module.exports = { bandFor, defaultFilters, defaultSameBase, widenFilters, buildQuery, totals, isBanded };

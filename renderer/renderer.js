@@ -54,7 +54,7 @@ function renderMods() {
     const cb = el('input');
     cb.type = 'checkbox';
     cb.checked = f.enabled;
-    cb.addEventListener('change', () => { state.filters[i].enabled = cb.checked; row.classList.toggle('off', !cb.checked); });
+    cb.addEventListener('change', () => { state.filters[i].enabled = cb.checked; row.classList.toggle('off', !cb.checked); searchSoon(); });
     const text = el('div', 'mod-text', f.raw);
     if (f.type !== 'explicit' && f.type !== 'total') text.append(el('span', 'mod-tag', f.type));
     const num = (key) => {
@@ -94,7 +94,9 @@ function renderResults(result) {
     for (const f of active) {
       const s = [f.id, ...(f.alts || [])].map((id) => l.stats[id]).find(Boolean);
       if (!s) continue;
-      const cls = s.value == null || f.value == null || s.value === f.value ? '' : s.value > f.value ? 'up' : 'down';
+      // "30% reduced" is -30 in a search, but 30 in the listing's text.
+      const mine = f.value < 0 && /\b(reduced|less)\b/.test(s.text) ? -f.value : f.value;
+      const cls = s.value == null || mine == null || s.value === mine ? '' : s.value > mine ? 'up' : 'down';
       stats.append(el('div', cls, s.text));
     }
     if (stats.childNodes.length) card.append(stats);
@@ -117,13 +119,21 @@ function applySummary(result, loading) {
     ? 'No listings match. Untick a stat or a total, or pick a wider range.'
     : `${result.total} listing${result.total === 1 ? '' : 's'} match; ${loading ? 'loading' : 'showing'} the ${shown} cheapest${loading ? '…' : '.'}`;
   if (result.widened > 1) status += ` Ranges were widened ×${result.widened} to find enough.`;
-  if (result.loose) status += ' Other bases and rare items are included.';
-  if (result.dropped) status += ` Listings may be missing ${result.dropped} of the ticked stats.`;
   $('status').textContent = status;
+}
+
+// After ticking or unticking something, so the listings always match the ticks. Waits a
+// moment because several boxes are often clicked in a row and the site limits searches.
+let searchTimer = null;
+function searchSoon() {
+  state.searchSeq++; // a late answer for the previous ticks would undo this one
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => runSearch(false), 600);
 }
 
 // pct: the range button's percentage, when it is not the default from the settings.
 async function runSearch(auto, pct) {
+  clearTimeout(searchTimer);
   if (!state.item) return;
   const seq = ++state.searchSeq;
   $('btn-search').disabled = true;
@@ -143,6 +153,7 @@ async function runSearch(auto, pct) {
 }
 
 function showItem({ item, filters, sameBase, settings }) {
+  clearTimeout(searchTimer);
   state.searchSeq++; // an answer for the previous item must not show up under this one
   $('btn-search').disabled = false;
   state.item = item;
@@ -384,6 +395,7 @@ $('mods').addEventListener('focusout', (e) => {
 });
 $('btn-clipboard').addEventListener('click', () => window.api.checkClipboard());
 $('btn-search').addEventListener('click', () => runSearch(false));
+$('same-base').addEventListener('change', searchSoon);
 // Opens the current ticked stats and ranges on the official site straight away,
 // without waiting for this window's own (slower) search.
 $('btn-open').addEventListener('click', () => {

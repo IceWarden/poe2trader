@@ -27,7 +27,7 @@ const { DEFAULTS } = require('../src/settings');
   for (const f of result.filters) {
     console.log(`  [${f.enabled ? 'x' : ' '}] ${f.raw}  ->  ${f.min ?? ''}..${f.max ?? ''}  (${f.id})`);
   }
-  console.log(`${result.total} listings match (ranges widened x${result.widened}, stats dropped: ${result.dropped}, other bases and rares: ${result.loose}). ${result.url}`);
+  console.log(`${result.total} listings match (ranges widened x${result.widened}). ${result.url}`);
   for (const l of result.listings) {
     const rolls = result.filters.filter((f) => f.enabled && l.stats[f.id]).map((f) => l.stats[f.id].text).join('; ');
     console.log(`  ${l.price ? `${l.price.amount} ${l.price.currency}` : 'no price'}  |  ${rolls}`);

@@ -103,13 +103,17 @@ function stub(...answers) {
 }
 const ring4 = () => item('Rings', 'Rare', 'A\nB', '+50 to maximum Life\n+20% to Fire Resistance\n+20% to Cold Resistance\n+20% to Lightning Resistance');
 
-test('a search without matches is relaxed step by step', async () => {
-  const { api, queries } = stub(0, 0, 0, 5);
+test('a search without matches widens the ranges but keeps every ticked stat', async () => {
+  const { api, queries } = stub(0, 0, 99);
   const ring = ring4();
-  const r = await priceCheck(api, ring, defaultFilters(ring, settings), settings);
-  assert.equal(r.total, 5);
-  assert.equal(r.dropped, 2);
-  assert.deepEqual(queries.map((q) => q.stats[0].value && q.stats[0].value.min), [undefined, undefined, 3, 2]);
+  const filters = defaultFilters(ring, settings);
+  const r = await priceCheck(api, ring, filters, settings);
+  assert.equal(r.total, 0);
+  assert.equal(queries.length, 2);
+  for (const q of queries) assert.deepEqual([q.stats.length, q.stats[0].type, q.stats[0].filters.length], [1, 'and', 4]);
+  filters[0].enabled = false;
+  await priceCheck(api, ring, filters, settings, { auto: false });
+  assert.deepEqual(queries[2].stats[0].filters.map((f) => f.id), ['explicit.fres', 'explicit.cres', 'explicit.lres']);
 });
 
 test('going back to an earlier range repeats its answer without new requests', async () => {
@@ -124,17 +128,15 @@ test('going back to an earlier range repeats its answer without new requests', a
   assert.equal(queries.length, 4);
 });
 
-test('a white item needs one search, a blue one may look at other bases', async () => {
+test('same base is kept even when nothing matches', async () => {
   const white = item('Rings', 'Normal', 'Gold Ring', 'Item Level: 80');
   const one = stub(0);
   await priceCheck(one.api, white, defaultFilters(white, settings), settings, { sameBase: true });
   assert.equal(one.queries.length, 1);
   const blue = item('Rings', 'Magic', 'Healthy Gold Ring', 'Item Level: 30', '+20 to maximum Life');
   const { api, queries } = stub(0, 0, 9);
-  const r = await priceCheck(api, blue, defaultFilters(blue, settings), settings, { sameBase: true });
-  assert.equal(r.loose, true);
-  assert.deepEqual([queries[0].type, queries[2].type], ['Gold Ring', undefined]);
-  assert.equal(queries[2].filters.type_filters.filters.rarity.option, 'nonunique');
+  await priceCheck(api, blue, defaultFilters(blue, settings), settings, { sameBase: true });
+  assert.deepEqual(queries.map((q) => [q.type, q.filters.type_filters.filters.rarity.option]), [['Gold Ring', 'magic'], ['Gold Ring', 'magic']]);
 });
 
 test('a search waiting for the rate limit is not sent once a newer one replaced it', async () => {
