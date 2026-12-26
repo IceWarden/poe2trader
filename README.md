@@ -34,15 +34,17 @@ The game must run in Windowed or Windowed Fullscreen mode for the window to appe
   you type in a number box or use the settings.
 - **Padlock**: drag the window where you want it and click the padlock, and it always opens there. While
   unlocked it opens at the side of the screen away from the item.
-- Tick or untick stats, edit min/max, press **Search** to re-run exactly what you set.
+- Tick or untick stats and the listings follow. After editing a min or max, press **Search** or Enter.
+  Every listing has every ticked stat, within the ranges shown.
+- Runes, enchants and implicits are separate from the item's own mods, like on the trade site. They are
+  labelled and start unticked. The same stat from two mods is added up.
 - **Total Armour / Evasion / Energy Shield** and **Total Physical / Elemental / Total DPS** are compared at 20%
   quality, like the trade site does. Armour is only compared with the same mix of defences: a pure armour
   piece never with evasion or energy shield gear. Mods already in a total start unticked.
 - White and blue items are searched by base, rarity and minimum **item level**. Untick **Same base** to look wider.
 - **±5 / 10 / 20 / 30%** buttons change the range for all stats at once and search again.
-- If too few listings match, ranges are widened ×3, and then listings missing one of the ticked
-  stats (up to half, if there are still none) are allowed. Blue items without any match are also compared with other
-  bases and rares. The status line says when that happened.
+- If too few listings match, the ranges are widened ×3. The min and max boxes and the status line show that.
+  Ticked stats and **Same base** are never ignored; untick something yourself to find more.
 - **✕** hides the window, and so does **Esc** while it has the keyboard. **Open on trade site** opens the ticked stats and ranges on the official
   site in your browser immediately, without waiting for this window's search.
 - Out of game: copy an item with Ctrl+C, then use **Price check the clipboard** (window or tray menu).

@@ -81,9 +81,6 @@ test('builds a capped query for a rare', () => {
   const life = body.query.stats[0].filters.find((f) => f.id === 'explicit.life');
   assert.deepEqual(life.value, { min: 43, max: 53 });
   assert.equal(body.query.stats[0].filters.some((f) => f.id === 'implicit.cres'), false);
-  const relaxed = buildQuery(item, filters, { minMatch: 2 });
-  assert.equal(relaxed.query.stats[0].type, 'count');
-  assert.deepEqual(relaxed.query.stats[0].value, { min: 2 });
   const wide = widenFilters(item, filters, settings, 3);
   assert.deepEqual([wide[1].min, wide[1].max], [34, 62]);
 });
